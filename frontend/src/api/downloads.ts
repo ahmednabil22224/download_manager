@@ -3,7 +3,7 @@ import axios from "axios";
 import type { DownloadJob, Format } from "../types/download";
 
 const api = axios.create({
-  baseURL: "http://localhost:8000",
+  baseURL: import.meta.env.VITE_API_URL,
 });
 
 export const getFormats = async (url: string): Promise<Format[]> => {
