@@ -33,12 +33,12 @@ app.add_middleware(
 #     print(f"[WORKER 2] Recovered: {message_id}")
 #     print(f"[WORKER 2] Data: {data}") 
  
-print(   
-    redis_client.xpending(
-        "download_jobs", 
-        "download_workers", 
-    )  
-)  
+# print(   
+#     redis_client.xpending(
+#         "download_jobs", 
+#         "download_workers", 
+#     )  
+# )  
 # redis_client.flushall()
 app.include_router(download_router)   
 

@@ -22,4 +22,4 @@ class DownloadJob(BaseModel):
 
     progress: int = Field(default=0, ge=0, le=100)
     error: str | None = None
-    file_path: str | None = None
+    file_url: str | None = None

@@ -1,9 +1,9 @@
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+# from fastapi.responses import FileResponse
 from services.download_manager import download_manager
 from services.downloader import downloader_service
 from schemas.download import DownloadRequest
-from pathlib import Path
+# from pathlib import Path
 import yt_dlp
 
 router = APIRouter()
@@ -33,41 +33,41 @@ def get_download(job_id: str):
     return job
 
 
-@router.get("/downloads/{job_id}/file")
-def download_file(job_id: str):
-    job = download_manager.get_job(job_id)
+# @router.get("/downloads/{job_id}/file")
+# def download_file(job_id: str):
+#     job = download_manager.get_job(job_id)
 
-    if not job:
-        raise HTTPException(
-            status_code=404,
-            detail="Download job not found",
-        )
+#     if not job:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Download job not found",
+#         )
 
-    if job.status != "completed":
-        raise HTTPException(
-            status_code=409,
-            detail="Download is not completed",
-        )
+#     if job.status != "completed":
+#         raise HTTPException(
+#             status_code=409,
+#             detail="Download is not completed",
+#         )
 
-    if not job.file_path:
-        raise HTTPException(
-            status_code=404,
-            detail="Downloaded file not found",
-        )
+#     if not job.file_path:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Downloaded file not found",
+#         )
 
-    file_path = Path(job.file_path)
+#     file_path = Path(job.file_path)
 
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="Downloaded file not found on disk",
-        )
+#     if not file_path.exists():
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Downloaded file not found on disk",
+#         )
  
-    return FileResponse(
-        path=file_path,
-        filename=file_path.name,
-        media_type="applicaion/octet-stream"
-    )
+#     return FileResponse(
+#         path=file_path,
+#         filename=file_path.name,
+#         media_type="applicaion/octet-stream"
+#     )
 
 
 @router.get("/formats")

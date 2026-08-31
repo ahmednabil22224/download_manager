@@ -141,14 +141,14 @@ class DownloadJobRepository:
         )
 
 
-    def mark_completed(self, job_id: str, file_path: str):
+    def mark_completed(self, job_id: str, file_url: str):
         result = download_jobs_collection.update_one(
             {"id": job_id},
             {
                 "$set": {
                     "status": "completed",
                     "progress": 100,
-                    "file_path": file_path,
+                    "file_url": file_url,
                     "updated_at": datetime.now(timezone.utc),
                 }
             },

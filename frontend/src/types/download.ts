@@ -22,5 +22,5 @@ export interface DownloadJob {
   status: "pending" | "downloading" | "completed" | "failed";
   progress: number;
   error: string | null;
-  file_path: string | null;
+  file_url: string | null;
 }

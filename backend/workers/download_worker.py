@@ -6,6 +6,8 @@ from services.downloader import downloader_service
 from models.download import DownloadJob
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
+from services.cloudinary_storage import CloudinaryStorage
+from pathlib import Path
 import threading
 
 
@@ -21,6 +23,7 @@ class DownloadWorker:
         self.downloader = downloader_service
         self.executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_DOWNLOADS)
         self.download_slots = threading.Semaphore(MAX_CONCURRENT_DOWNLOADS)
+        self.storage = CloudinaryStorage()
 
 
     def run(self):
@@ -95,9 +98,13 @@ class DownloadWorker:
         heartbeat_thread.start()
 
         try:
-            file_path = self.downloader.download(job)
+            file_path = Path(self.downloader.download(job))
+
+            file_url = self.storage.upload(file_path)
            
-            self.repository.mark_completed(job_id, file_path)
+            self.repository.mark_completed(job_id, file_url)
+
+            file_path.unlink(missing_ok=True)
 
         except Exception as exc:
             self.repository.update_status(job_id, "failed", str(exc))

@@ -14,6 +14,7 @@ class DownloadJob(BaseModel):
     progress: int = 0
     output_base: str | None = None
     file_path: str | None = None
+    file_url: str | None = None
     error: str | None = None
 
     retry_count: int = 0

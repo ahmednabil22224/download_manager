@@ -3,6 +3,7 @@ import re
 import yt_dlp
 from models.download import DownloadJob
 from repositories.download_job import DownloadJobRepository
+from core.config import settings
 import time
 
 class DownloaderService:
@@ -10,10 +11,7 @@ class DownloaderService:
         self.download_dir = Path("downloads")
         self.download_dir.mkdir(parents=True, exist_ok=True)
         self._download_paths = {}
-        self.ffmpeg_location = (
-            r"D:\Projects\Big Projects\Fullstack socialmedia"
-            r"\Backend\ffmpeg\bin\ffmpeg.exe"
-        )
+        self.ffmpeg_location = settings.FFMPEG_LOCATION
         self._last_progress_update = {}
         self._progress_state = {}
         self.repository = DownloadJobRepository()
@@ -25,12 +23,11 @@ class DownloaderService:
         print(f"[DOWNLOADER] Starting download: {job.id}")
 
         try:
-            self._progress_state[job.id] = { "streams": {}}
-            info = self._extract_selected_info(job)
+            info = self._extract_info(job.url)
             title = self._sanitize_filename(info.get("title", "download"))
             output_base = self._get_available_base_path(title)
-            self.repository.update_output_base(job.id, str(output_base))
             self._download_paths[job.id] = str(output_base)
+            self.repository.update_output_base(job.id, str(output_base))
             output_template = (f"{output_base}.%(ext)s")
             options = self._get_download_options(job=job, output_template=output_template)
 
@@ -38,25 +35,16 @@ class DownloaderService:
                             ydl.download([job.url])
                             
             job.file_path = self._get_final_file(output_base)
-            
-            self._print_download_meta(info, job)
-            self._print_selected_formats(info, job)
 
             return job.file_path
-        finally:
+        
+        finally: 
             self._progress_state.pop(job.id, None)
-            self._last_progress_update.pop(job.id, None) 
+            self._last_progress_update.pop(job.id, None)
 
     # =====================================================
     # yt-dlp
     # =====================================================
-    def _extract_selected_info(self, job: DownloadJob):
-        options = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": self._build_format_selector(job)}
-
-        with yt_dlp.YoutubeDL(options) as ydl:
-            return ydl.extract_info(job.url, download=False)
-
-    
     def _extract_info(self, url: str):
         options = {"quiet": True, "no_warnings": True, "noplaylist": True}
 
@@ -81,18 +69,6 @@ class DownloaderService:
     # Progress
     # =====================================================
     def progress_hook(self, data, job):
-        print(
-                "[RAW PROGRESS]",
-                {
-                    "status": data.get("status"),
-                    "format_id": (data.get("info_dict") or {}).get("format_id"),
-                    "downloaded": data.get("downloaded_bytes"),
-                    "total": data.get("total_bytes"),
-                    "estimate": data.get("total_bytes_estimate"),
-                    "percent": data.get("_percent_str"),
-                }
-            )
-
         status = data.get("status")
 
         if status != "downloading":
@@ -101,128 +77,53 @@ class DownloaderService:
         if status == "downloading":
             self._handle_downloading_progress(data, job)
 
-        format_id = data.get("format_id")
 
+    def _handle_downloading_progress(self, data, job: DownloadJob):
         downloaded = data.get("downloaded_bytes", 0)
-        
-        total =  data.get("total_bytes") or data.get("total_bytes_estimate")
+        total = data.get("total_bytes")
 
-        if not total:
-            return
+        if total:
+            progress = int(downloaded * 100 / total)
 
-        state = self._progress_state.setdefault(job.id, {"streams": {}})
+        else:
+            percent = data.get("_percent_str")
 
-        state["streams"][format_id] = {"downloaded": downloaded, "total": total,}
+            if not percent:
+                return
 
-        total_downloaded = sum(stream["downloaded"] for stream in state["streams"].values())
+            percent = re.sub(
+                r"\x1b\[[0-9;]*m",
+                "",
+                percent,
+            )
 
-        total_size = sum(stream["total"] for stream in state["streams"].values())
+            try:
+                progress = int(
+                    float(percent.replace("%", "").strip())
+                )
+            except ValueError:
+                return
 
-        if total_size:
-            job.progress = min(int(total_downloaded * 100 / total_size), 100)
-
-
-    # def _handle_downloading_progress(self, data, job: DownloadJob):
-    #     total = data.get("total_bytes") or data.get("total_bytes_estimate")
-
-    #     downloaded = data.get("downloaded_bytes", 0)
-
-    #     if not total:
-    #         return
-
-    #     format_id = data.get("format_id") or "unknown"
-
-    #     state = self._progress_state.setdefault(job.id, {})
-
-    #     state["streams"][format_id] = {"downloaded": downloaded, "total": total}
-
-    #     total_downloaded = sum(stream["downloaded"] for stream in state["streams"].values())
-
-    #     total_size = sum(stream["downloaded"] for stream in state["streams"].values())
- 
-    #     progress = min(int(total_downloaded * 100 / total_size), 100)
-
-    #     job.progress = progress
-
-    #     now = time.monotonic()
-    #     last_update = self._last_progress_update.get(job.id, 0)
-
-    #     if now - last_update >= 1:
-    #         print(
-    #             f"[PROGRESS] job={job.id} "
-    #             f"format={format_id} "
-    #             f"{progress}%"
-    #         )
-    #         self.repository.update_progress(job.id, progress)
-    #         self._last_progress_update[job.id] = now
-
-    def _handle_downloading_progress(
-        self,
-        data,
-        job: DownloadJob,
-    ):
-        status = data.get("status")
-
-        # Ignore everything except an active download
-        if status != "downloading":
-            return
-
-        percent = self._get_percent(data)
-
-        if percent is None:
-            return
-
-        if percent >= 100:
-            percent = 99
-
-        progress = int(percent)
+        # 100% here means the current stream finished,
+        # not necessarily the whole download.
+        progress = min(progress, 99)
 
         job.progress = progress
 
         now = time.monotonic()
+        last_update = self._last_progress_update.get(job.id, 0)
 
-        last_update = self._last_progress_update.get(
-            job.id,
-            0,
-        )
-
-        if now - last_update < 1:
-            return
-
-        print(
-            f"[PROGRESS] "
-            f"job={job.id} "
-            f"format={data.get('info_dict', {}).get('format_id')} "
-            f"progress={progress}%"
-        )
-
-        self.repository.update_progress(
-            job.id,
-            progress,
-        )
-
-        self._last_progress_update[job.id] = now
-
-
-    def _get_percent(self, data):
-
-        percent = data.get("_percent_str")
-
-        if not percent:
-            return None
-
-        percent = re.sub(
-            r"\x1b\[[0-9;]*m",
-            "",
-            percent,
-        )
-
-        try:
-            return float(
-                percent.strip().replace("%", "")
+        if now - last_update >= 1:
+            print(
+                f"[PROGRESS] job={job.id} {progress}%"
             )
-        except ValueError:
-            return None
+
+            self.repository.update_progress(
+                job.id,
+                progress,
+            )
+
+            self._last_progress_update[job.id] = now
 
     # =====================================================
     # Filename
@@ -255,7 +156,11 @@ class DownloaderService:
 
     def _base_path_exists(self, base_path: Path) -> bool:
         return any(base_path.parent.glob(f"{base_path.name}.*"))
-    
+
+
+    def get_download_path(self, job_id: str):
+        return self._download_paths.get(job_id)
+
     # =====================================================
     # Output file
     # =====================================================
@@ -293,12 +198,17 @@ class DownloaderService:
 
         return str(candidates[0])
 
-# =====================================================
+    # =====================================================
     def _build_format_selector(self, job: DownloadJob) -> str:
         if job.media_type == "video":
             return f"{job.format_id}+bestaudio"
 
-        return job.format_id
+        if job.media_type == "audio":
+            return job.format_id
+
+        raise ValueError(
+            f"Unsupported media type: {job.media_type}"
+        )
 
 
     def get_formats(self, url: str):
@@ -338,68 +248,9 @@ class DownloaderService:
 
         return formats
 
-
-    def _print_download_meta(self, info, job: DownloadJob):
-        print("\n" + "=" * 70)
-        print("[DOWNLOADER] DOWNLOAD META")
-        print("=" * 70)
-
-        print("[META] Job ID:", job.id)
-        print("[META] URL:", job.url)
-        print("[META] Media type:", job.media_type)
-        print("[META] Requested format:", job.format_id)
-
-        print("[META] Video ID:", info.get("id"))
-        print("[META] Title:", info.get("title"))
-        print("[META] Duration:", info.get("duration"))
-        print("[META] Ext:", info.get("ext"))
-        print("[META] Resolution:", info.get("resolution"))
-        print("[META] Width:", info.get("width"))
-        print("[META] Height:", info.get("height"))
-        print("[META] FPS:", info.get("fps"))
-        print("[META] Video codec:", info.get("vcodec"))
-        print("[META] Audio codec:", info.get("acodec"))
-
-        print("[META] Format ID:", info.get("format_id"))
-        print("[META] Format:", info.get("format"))
-
-        print("=" * 70 + "\n")
-
-
-    def _print_selected_formats(self, info, job: DownloadJob):
-        print("\n[DOWNLOADER] AVAILABLE SELECTED FORMAT")
-        print("-" * 70)
-
-        requested_format = job.format_id
-
-        for fmt in info.get("formats", []):
-            if fmt.get("format_id") == requested_format:
-                print(
-                    {
-                        "format_id": fmt.get("format_id"),
-                        "ext": fmt.get("ext"),
-                        "resolution": fmt.get("resolution"),
-                        "width": fmt.get("width"),
-                        "height": fmt.get("height"),
-                        "fps": fmt.get("fps"),
-                        "vcodec": fmt.get("vcodec"),
-                        "acodec": fmt.get("acodec"),
-                        "filesize": fmt.get("filesize"),
-                        "filesize_approx": fmt.get("filesize_approx"),
-                        "tbr": fmt.get("tbr"),
-                        "protocol": fmt.get("protocol"),
-                    }
-                )
-
-        print("-" * 70)
-
-
     # =====================================================
         # Clean download
     # =====================================================
-    def get_download_path(self, job_id: str):
-        return self._download_paths.get(job_id)
-
     def cleanup_download(self, output_base: str):
         base = Path(output_base)
 
